@@ -104,13 +104,29 @@ class HardSphere:
     def __init__(self, L: int, d_min: float):
         iu = np.triu_indices(L, k=3)
         self.i, self.j, self.d_min = iu[0], iu[1], d_min
+        # optional disulfide constraint (set_ss): bonded Cys Cb-Cb must stay <= ss_max; off by default
+        self.ss_i = self.ss_j = self.ss_max = None
+
+    def set_ss(self, pairs, X_native, d_floor: float = 4.6, slack: float = 0.5):
+        """Hold disulfides by rejection: Cb-Cb of each pair <= max(d_floor, native distance + slack)."""
+        if not pairs:
+            return
+        self.ss_i = np.array([p[0] for p in pairs])
+        self.ss_j = np.array([p[1] for p in pairs])
+        d_nat = np.linalg.norm(X_native[CB][self.ss_i] - X_native[CB][self.ss_j], axis=-1)
+        self.ss_max = np.maximum(d_floor, d_nat + slack)
+
+    def ss_ok(self, X):
+        if self.ss_i is None:
+            return True
+        return bool((np.linalg.norm(X[CB][self.ss_i] - X[CB][self.ss_j], axis=-1) <= self.ss_max).all())
 
     def min_dist(self, X):
         ca = X[CA]
         return float(np.linalg.norm(ca[self.i] - ca[self.j], axis=-1).min()) if len(self.i) else np.inf
 
     def ok(self, X):
-        return self.min_dist(X) >= self.d_min
+        return self.min_dist(X) >= self.d_min and self.ss_ok(X)
 
 
 class REMC:

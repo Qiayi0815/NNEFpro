@@ -114,6 +114,8 @@ def main():
                         help='1 = continue exactly from state.pkl if a checkpoint exists (requeue-safe)')
     parser.add_argument('--check_energy', type=int, default=1,
                         help='1 = assert batched per-block sum == Protein.get_energy (summed) at the start')
+    parser.add_argument('--ss_pairs', default='',
+                        help="disulfides held by rejection, '4-33;11-26' (0-based bead indices); empty = none")
     parser.add_argument('--null_energy', default='', choices=['', 'zero', 'rama_aa'],
                         help='replace the model by a null energy (no network, CPU): see make_null_energy')
     args = options.parse_args_and_arch(parser)
@@ -152,6 +154,10 @@ def main():
         Torsions(L).set_all(X0, phi=math.radians(-150), psi=math.radians(150))
 
     hs = HardSphere(L, args.hs_dmin)
+    if args.ss_pairs:  # '4-33;11-26' = 0-based bead indices of bonded Cys
+        pairs = [tuple(int(v) for v in p.split('-')) for p in args.ss_pairs.split(';') if p]
+        hs.set_ss(pairs, native)
+        print(f'[remc] disulfides held: {pairs} Cb-Cb max {np.round(hs.ss_max, 2).tolist()}')
     if not hs.ok(native):
         hs.d_min = max(0.0, hs.min_dist(native) - 0.2)
         print(f'[remc] native violates hs_dmin; lowered to {hs.d_min:.2f} A')
@@ -199,7 +205,8 @@ def main():
         os.replace(traj_path + '.tmp', traj_path)
         meta = dict(target=args.target, sampler='torsion_remc', L=L, n_rep=args.n_rep, kT=kTs.tolist(),
                     n_sweeps=args.n_sweeps, warmup_sweeps=args.warmup_sweeps, steps_per_sweep=steps_per_sweep,
-                    swap_every=args.swap_every, hs_dmin=hs.d_min, start_extended=bool(args.start_extended),
+                    swap_every=args.swap_every, hs_dmin=hs.d_min, ss_pairs=args.ss_pairs,
+                    start_extended=bool(args.start_extended),
                     start_bead=args.start_bead, native_bead=args.native_bead, load_exp=args.load_exp,
                     seed=args.seed, energy_native=e_nat,
                     acceptance_small=sim.acceptance[:, 0].tolist(), acceptance_shear=sim.acceptance[:, 1].tolist(),
